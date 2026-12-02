@@ -189,7 +189,9 @@ Writes go to `credentials/config.json` (same keys the scheduler reads), atomical
 Everything the scheduler and alerts used to send over Signal goes through
 `src/notify.py` `deliver(title, body, kind)`: it records the notification, pushes
 it to registered devices with Firebase Cloud Messaging when configured, and still
-sends it over Signal while `signal_fallback` is true.
+sends it over Signal while `signal_fallback` is true. With `signal_fallback`
+false Savvy doesn't use Signal at all: the tray stops the Signal bot and the
+`signal-api` container.
 
 - **Notification** `{"id": 42, "ts": "...", "kind": "bod"|"eod"|"checkin"|"weekly"|"reminder"|"meal"|"rest"|"fact_check"|"alert"|"signin", "title": "...", "body": "..."}`
 

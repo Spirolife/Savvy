@@ -415,8 +415,43 @@ def start_signal_container() -> bool:
     return False
 
 
+def stop_signal_container() -> bool:
+    """Stop the signal-api container if it's running. True if a runtime stopped it.
+
+    Used when Signal is turned off: the container (signal-cli, a Java program)
+    holds a few hundred MB for nothing. The linked account stays in its volume,
+    so starting it again later needs no re-linking.
+    """
+    import shutil
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    for rt in ("podman", "docker"):
+        if not shutil.which(rt):
+            continue
+        try:
+            r = subprocess.run([rt, "stop", "signal-api"], capture_output=True, timeout=60, creationflags=flags)
+            if r.returncode == 0:
+                return True
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return False
+
+
+def signal_on() -> bool:
+    """The Signal switch (config "signal_fallback"); see notify.signal_enabled."""
+    try:
+        from notifier import load_config
+        from notify import signal_enabled
+        return signal_enabled(load_config())
+    except Exception:
+        return True
+
+
 class HealthChecker(QObject):
-    """Polls Ollama and the Signal container off the UI thread, starting the container if it's down."""
+    """Polls Ollama and the Signal container off the UI thread.
+
+    With Signal on it starts the container when it's down; with Signal off it
+    leaves Signal alone apart from stopping the container once.
+    """
 
     result = Signal(dict)
     START_EVERY = 120           # seconds between container start attempts
@@ -425,6 +460,7 @@ class HealthChecker(QObject):
         super().__init__()
         self._last_start = 0.0
         self._busy = threading.Lock()
+        self._stopped_for_off = False   # container already stopped since Signal went off
 
     def check_async(self) -> None:
         threading.Thread(target=self._check, daemon=True).start()
@@ -434,6 +470,14 @@ class HealthChecker(QObject):
             return                  # a start attempt is still in progress
         try:
             out = self._probe()
+            if not out["signal_on"]:
+                if not self._stopped_for_off:
+                    self._stopped_for_off = True
+                    if stop_signal_container():
+                        print("[desktop] Signal is turned off: stopped the signal-api container")
+                self.result.emit(out)
+                return
+            self._stopped_for_off = False
             if not out["signal_api"] and time.time() - self._last_start > self.START_EVERY:
                 self._last_start = time.time()
                 out["signal_starting"] = True
@@ -454,12 +498,15 @@ class HealthChecker(QObject):
         from notifier import load_config
         cfg = load_config()
         url = cfg.get("signal_api_url", "http://localhost:8080").rstrip("/")
+        from notify import signal_enabled
         out = {"ollama": False, "signal_api": False, "signal_account": False,
-               "signal_configured": bool(cfg.get("sender_number"))}
+               "signal_configured": bool(cfg.get("sender_number")), "signal_on": signal_enabled(cfg)}
         try:
             out["ollama"] = http_client.get("http://localhost:11434/api/tags", timeout=2).status_code == 200
         except httpx.HTTPError:
             pass
+        if not out["signal_on"]:
+            return out              # Signal is off: don't touch it
         try:
             http_client.get(f"{url}/v1/about", timeout=2).raise_for_status()
             out["signal_api"] = True
@@ -925,6 +972,7 @@ class TrayApp(QObject):
         self.paused = False
         self.health: dict = {}
         self.chat: ChatWindow | None = None
+        self.signal_on = signal_on()    # the Signal switch; the health check keeps it current
         self.signin_links: dict = {}
         self.signin_actions: list[QAction] = []
 
@@ -1010,13 +1058,16 @@ class TrayApp(QObject):
         bot, sched = self.services[:2]
         if self.paused:
             return "paused", "Paused"
-        if h and not h.get("signal_configured"):
+        if not self.signal_on:      # the app is the only channel: Signal's state doesn't matter
+            if not sched.running:
+                return "down", "A service has stopped"
+        elif h and not h.get("signal_configured"):
             return "down", "Signal isn't set up — run setup/configure.py"
-        if not (bot.running and sched.running):
+        elif not (bot.running and sched.running):
             return "down", "A service has stopped"
-        if h and not h.get("signal_api"):
+        elif h and not h.get("signal_api"):
             return "down", "Signal container is down"
-        if h and not h.get("signal_account"):
+        elif h and not h.get("signal_account"):
             return "down", "Signal number isn't registered in the container"
         if self.signin_links:
             return "degraded", "Google sign-in needed: " + ", ".join(self.signin_links)
@@ -1031,12 +1082,16 @@ class TrayApp(QObject):
         h = self.health
         dot = lambda good: "●" if good else "○"
         self.header.setText(f"Savvy — {summary}")
-        self.lines["bot"].setText(f"{dot(bot.running)}  Signal bot: {bot.describe()}")
         self.lines["scheduler"].setText(f"{dot(sched.running)}  Scheduler: {sched.describe()}")
-        sig = ("up" if h.get("signal_account") else "up, number not registered"
-               if h.get("signal_api") else "starting…" if h.get("signal_starting")
-               else "down") if h else "checking…"
-        self.lines["signal"].setText(f"{dot(h.get('signal_account'))}  Signal container: {sig}")
+        if not self.signal_on:
+            self.lines["bot"].setText("○  Signal bot: off (Signal turned off)")
+            self.lines["signal"].setText("○  Signal container: stopped (Signal turned off)")
+        else:
+            self.lines["bot"].setText(f"{dot(bot.running)}  Signal bot: {bot.describe()}")
+            sig = ("up" if h.get("signal_account") else "up, number not registered"
+                   if h.get("signal_api") else "starting…" if h.get("signal_starting")
+                   else "down") if h else "checking…"
+            self.lines["signal"].setText(f"{dot(h.get('signal_account'))}  Signal container: {sig}")
         oll = ("running" if h.get("ollama") else "off") if h else "checking…"
         self.lines["ollama"].setText(f"{dot(h.get('ollama'))}  Ollama (memory search): {oll}")
         self.toggle.setText("Start services" if self.paused else "Pause services")
@@ -1066,12 +1121,29 @@ class TrayApp(QObject):
 
     def _on_health(self, h: dict) -> None:
         self.health = h
+        self.apply_signal_setting(h.get("signal_on", True))
         self.refresh()
+
+    def apply_signal_setting(self, on: bool) -> None:
+        """Run the Signal bot only while Signal is on (the health check reads the
+        switch every 15 s, so flipping it in the app takes effect within that)."""
+        if on == self.signal_on:
+            return
+        self.signal_on = on
+        bot = self.services[0]
+        if not on:
+            bot.stop()
+            print("[desktop] Signal is turned off: stopped the Signal bot")
+        elif not self.paused:
+            bot.start()
+            print("[desktop] Signal is turned on: started the Signal bot")
 
     # ---- actions -------------------------------------------------------------
     def start_services(self) -> None:
         self.paused = False
         for s in self.services:
+            if s is self.services[0] and not self.signal_on:
+                continue            # Signal is off: no bot
             s.start()
         self.refresh()
 

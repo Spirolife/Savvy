@@ -522,7 +522,11 @@ def run_scheduler():
     # fallback, so start without it. Without one, Signal is the only way to reach
     # the user: wait for its container (it can come up after Savvy does).
     signal_configured = bool(config.get("sender_number") and config.get("recipient_number"))
-    if notify.has_app_device():
+    if not notify.signal_enabled(config):
+        # Signal is off: the app is the only channel, and nothing waits on Signal.
+        if not notify.has_app_device():
+            logger.warning("Signal is off and no phone app is paired: notifications are only kept for the app")
+    elif notify.has_app_device():
         signal_status = check_signal_api(config)
         if notify.signal_enabled(config) and not (signal_status["ok"] and signal_configured):
             problem = signal_status.get("error") or "sender_number/recipient_number not set in config.json"

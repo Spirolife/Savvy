@@ -22,6 +22,7 @@ from core import respond, finish_pasted_signin, CALENDAR_AVAILABLE, EMAIL_AVAILA
 from memory import Memory
 from notifier import load_config, wait_for_signal_api, send_message, receive_messages, allowed_senders
 from liveness import announce_up
+import notify
 from diary import store_entry
 from paths import dfmt
 
@@ -255,6 +256,11 @@ def run_bot():
 
     sender = config.get("sender_number", "")
     allowed = allowed_senders(config)
+
+    if not notify.signal_enabled(config):
+        logger.info("Signal is turned off (signal_fallback is false), so the Signal bot isn't running. "
+                    "Turn Signal on in the app's Settings to use it again.")
+        return
 
     if not sender:
         logger.error("Set sender_number in config.json")

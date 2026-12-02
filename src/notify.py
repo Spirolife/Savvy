@@ -242,6 +242,12 @@ def push(note: dict) -> int:
 # Delivery
 # ---------------------------------------------------------------------------
 def signal_enabled(config: dict) -> bool:
+    """Whether Savvy uses Signal at all (config "signal_fallback", the app's Signal switch).
+
+    Off means off: no notifications on Signal, no Signal bot polling for
+    messages, and the tray stops the Signal container instead of keeping it up.
+    The name is historical; it began as "also notify on Signal".
+    """
     return bool(config.get("signal_fallback", True))
 
 

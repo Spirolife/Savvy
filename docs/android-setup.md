@@ -164,6 +164,13 @@ which:
    so nothing changes until you've seen the app's notifications arrive and turn
    it off.
 
+Turning it off turns Signal off entirely, not just its notifications: within
+about 15 seconds the tray stops the Signal bot (so nothing polls Signal and
+texting Savvy's number gets no reply) and stops the `signal-api` container,
+and Signal no longer counts toward the tray's health. Your Signal link stays
+in the container's data, so turning it back on starts both again with no
+re-linking.
+
 The quiet hours and the daily limit apply to every channel, exactly as before.
 
 **Without Firebase** the app checks the PC for new notifications every 15
