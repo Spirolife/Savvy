@@ -204,8 +204,9 @@ def start_ollama_if_needed() -> None:
     """Start `ollama serve` if it's installed but not answering (launch.sh did this too)."""
     import shutil
     import httpx
+    import http_client
     try:
-        httpx.get("http://localhost:11434/api/tags", timeout=1)
+        http_client.get("http://localhost:11434/api/tags", timeout=1)
         return
     except httpx.HTTPError:
         pass
@@ -304,6 +305,7 @@ class Service(QObject):
         self.label, self.args, self.log_path = label, args, LOG_DIR / log_name
         self.heartbeat = heartbeat     # a file the service touches every loop, if it has one
         self.heartbeat_stale = False   # stale at the last check (see TrayApp.check_heartbeats)
+        self.quiet_next = False        # next start is a planned restart: no "is up" notice
         self.proc: QProcess | None = None
         self.wanted = False
         self.started_at = 0.0
@@ -350,6 +352,9 @@ class Service(QObject):
         # is rarely returned, so threaded services (the app server's request
         # pool, the bot) slowly grow over days. Two arenas keep that in check.
         env.insert("MALLOC_ARENA_MAX", "2")
+        if self.quiet_next:
+            env.insert("SAVVY_QUIET_START", "1")
+            self.quiet_next = False
         p.setProcessEnvironment(env)
         p.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         p.setStandardOutputFile(str(self.log_path), QIODeviceBase.OpenModeFlag.Append)
@@ -445,19 +450,20 @@ class HealthChecker(QObject):
 
     def _probe(self) -> dict:
         import httpx
+        import http_client
         from notifier import load_config
         cfg = load_config()
         url = cfg.get("signal_api_url", "http://localhost:8080").rstrip("/")
         out = {"ollama": False, "signal_api": False, "signal_account": False,
                "signal_configured": bool(cfg.get("sender_number"))}
         try:
-            out["ollama"] = httpx.get("http://localhost:11434/api/tags", timeout=2).status_code == 200
+            out["ollama"] = http_client.get("http://localhost:11434/api/tags", timeout=2).status_code == 200
         except httpx.HTTPError:
             pass
         try:
-            httpx.get(f"{url}/v1/about", timeout=2).raise_for_status()
+            http_client.get(f"{url}/v1/about", timeout=2).raise_for_status()
             out["signal_api"] = True
-            accounts = httpx.get(f"{url}/v1/accounts", timeout=3).json() or []
+            accounts = http_client.get(f"{url}/v1/accounts", timeout=3).json() or []
             out["signal_account"] = cfg.get("sender_number") in accounts
         except (httpx.HTTPError, ValueError):
             pass
@@ -1106,6 +1112,7 @@ class TrayApp(QObject):
                 log_memory(msg)
                 print(f"[desktop] {msg}")
                 s.stop()
+                s.quiet_next = True     # planned: no "is up" notice on the phone
                 s.start()
                 self.tray.showMessage("Savvy", msg, QSystemTrayIcon.MessageIcon.Information, 8000)
 
@@ -1170,6 +1177,13 @@ class TrayApp(QObject):
 # Entry
 # ===========================================================================
 def main() -> int:
+    # glibc reads MALLOC_ARENA_MAX only at startup, and the tray is started by
+    # the login autostart or the app menu without it, so restart once with it
+    # set. Without it the tray's many short-lived threads grew it past 2 GB.
+    if platform.system() == "Linux" and "MALLOC_ARENA_MAX" not in os.environ:
+        os.environ["MALLOC_ARENA_MAX"] = "2"
+        os.execv(sys.executable, [sys.executable, *sys.argv])
+
     parser = argparse.ArgumentParser(description="Savvy desktop (tray + chat)")
     parser.add_argument("--background", action="store_true", help="start in the tray without opening the chat")
     args = parser.parse_args()

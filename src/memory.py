@@ -13,6 +13,8 @@ from typing import Optional
 
 import httpx
 
+import http_client
+
 OLLAMA_BASE = "http://localhost:11434"
 EMBED_MODEL = "nomic-embed-text"
 from paths import DB_PATH, CONFIG_PATH
@@ -185,7 +187,7 @@ def _restart_ollama() -> bool:
         return False
     for _ in range(30):
         try:
-            if httpx.get(f"{OLLAMA_BASE}/api/version", timeout=2.0).status_code == 200:
+            if http_client.get(f"{OLLAMA_BASE}/api/version", timeout=2.0).status_code == 200:
                 return True
         except httpx.HTTPError:
             pass
@@ -199,7 +201,7 @@ def _embed(text: str, _retried: bool = False) -> list[float]:
     if not text or not text.strip():
         return []
     try:
-        resp = httpx.post(
+        resp = http_client.post(
             f"{OLLAMA_BASE}/api/embed",
             json={"model": EMBED_MODEL, "input": text[:2000]},  # truncate long inputs
             timeout=30.0,

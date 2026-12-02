@@ -268,7 +268,8 @@ def run_repl():
 
     try:
         import httpx
-        httpx.get("http://localhost:11434/api/tags", timeout=5.0)
+        import http_client
+        http_client.get("http://localhost:11434/api/tags", timeout=5.0)
         console.print("[info]Ollama: running[/]")
     except Exception:
         console.print("[dim]Ollama: off (recency-only memory)[/]")

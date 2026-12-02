@@ -16,6 +16,8 @@ from pathlib import Path
 
 import httpx
 
+import http_client
+
 logger = logging.getLogger("secretary.signal")
 
 try:
@@ -62,7 +64,7 @@ def check_signal_api(config: dict | None = None) -> dict:
     url = _get_api_url(config)
 
     try:
-        resp = httpx.get(f"{url}/v1/about", timeout=10)
+        resp = http_client.get(f"{url}/v1/about", timeout=10)
         resp.raise_for_status()
         return {"ok": True, "version": resp.json().get("version", "unknown")}
     except Exception as e:
@@ -161,7 +163,7 @@ def _send_one(message: str, config: dict | None = None) -> bool:
         return False
 
     try:
-        resp = httpx.post(
+        resp = http_client.post(
             f"{url}/v2/send",
             json={"message": message, "number": sender, "recipients": recipients},
             timeout=30,
@@ -211,7 +213,7 @@ def receive_messages(config: dict | None = None) -> list[dict]:
         return []
 
     try:
-        resp = httpx.get(f"{url}/v1/receive/{sender}", timeout=30)
+        resp = http_client.get(f"{url}/v1/receive/{sender}", timeout=30)
         resp.raise_for_status()
         envelopes = resp.json()
     except httpx.TimeoutException:

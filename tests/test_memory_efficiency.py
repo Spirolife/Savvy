@@ -98,6 +98,8 @@ class MemoryWatchTests(unittest.TestCase):
         self.assertRegex(logged[0], r"^MB  Signal bot 950  Scheduler 120  Tray \d+$")
         services[0].stop.assert_called_once(); services[0].start.assert_called_once()
         services[1].stop.assert_not_called()
+        self.assertTrue(services[0].quiet_next)          # no "is up" notice for a planned restart
+        self.assertFalse(hasattr(services[1], "quiet_next"))
         self.assertIn("Signal bot was using 950 MB", logged[1])
         tray.tray.showMessage.assert_called_once()
 
@@ -146,6 +148,38 @@ class MemoryWatchTests(unittest.TestCase):
             services, tray, logged = self.watch([("Signal bot", 5000.0)], **kwargs)
             services[0].stop.assert_not_called()
             self.assertEqual(len(logged), 1)
+
+
+class SharedHttpClientTests(unittest.TestCase):
+    def test_signal_polling_reuses_one_client(self):
+        import http_client
+        import notifier
+        seen = []
+        def fake_get(url, **kwargs):
+            seen.append(url)
+            return mock.Mock(raise_for_status=mock.Mock(), json=mock.Mock(return_value=[]))
+        with mock.patch.object(http_client._client, "get", side_effect=fake_get), \
+                mock.patch("httpx.Client", side_effect=AssertionError("built a new client")):
+            for _ in range(3):
+                self.assertEqual(notifier.receive_messages({"sender_number": "+1555", "signal_api_url": "http://x"}), [])
+        self.assertEqual(seen, ["http://x/v1/receive/+1555"] * 3)
+
+    def test_no_one_off_clients_left_in_src(self):
+        import re
+        src = Path(__file__).parent.parent / "src"
+        offenders = [f"{p.name}:{i}" for p in src.rglob("*.py") if p.name != "http_client.py"
+                     for i, line in enumerate(p.read_text().splitlines(), 1)
+                     if re.search(r"\bhttpx\.(get|post|put|delete|request)\(", line)]
+        self.assertEqual(offenders, [])
+
+
+class QuietStartTests(unittest.TestCase):
+    def test_planned_restart_sends_no_up_notice(self):
+        import liveness
+        with mock.patch.dict(os.environ, {"SAVVY_QUIET_START": "1"}), \
+                mock.patch.object(liveness, "_send") as send:
+            self.assertFalse(liveness.announce_up("Signal bot"))
+        send.assert_not_called()
 
 
 if __name__ == "__main__":

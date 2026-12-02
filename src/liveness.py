@@ -23,6 +23,7 @@ in credentials/config.json to silence all of it.
 """
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -132,7 +133,13 @@ def _cooldown(config: dict) -> int:
 
 
 def announce_up(service: str, detail: str = "") -> bool:
-    """Called by a service once it is initialized and actually serving."""
+    """Called by a service once it is initialized and actually serving.
+
+    Silent when the tray restarted the service on purpose (over its memory
+    limit) and said so with SAVVY_QUIET_START: that isn't news for the phone.
+    """
+    if os.environ.get("SAVVY_QUIET_START"):
+        return False
     config = load_config()
     if not _enabled(config):
         return False

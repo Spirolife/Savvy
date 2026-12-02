@@ -34,6 +34,8 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 
+import http_client
+
 import places
 from paths import CONFIG_PATH, MEMORY_DIR
 
@@ -199,7 +201,7 @@ def _routes_duration(a: dict, b: dict, mode: str, when: datetime | None) -> int 
         # Timetables run out; a far-future date returns no route at all.
         body["departureTime"] = _departure(_representative_time(when))
     try:
-        r = httpx.post(
+        r = http_client.post(
             ROUTES_URL, timeout=TIMEOUT, json=body,
             headers={
                 "Content-Type": "application/json",
@@ -234,7 +236,7 @@ def check_api_key() -> dict:
         "departureTime": _departure(None),
     }
     try:
-        r = httpx.post(ROUTES_URL, timeout=TIMEOUT, json=body, headers={
+        r = http_client.post(ROUTES_URL, timeout=TIMEOUT, json=body, headers={
             "Content-Type": "application/json",
             "X-Goog-Api-Key": key,
             "X-Goog-FieldMask": "routes.duration",

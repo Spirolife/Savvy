@@ -27,6 +27,8 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 
+import http_client
+
 from paths import CONFIG_PATH
 
 BASE_URL = "https://api.todoist.com/api/v1"
@@ -82,7 +84,7 @@ def _request(method: str, path: str, *, params: dict | None = None, body: dict |
     clean_params = {k: v for k, v in (params or {}).items() if v is not None}
     clean_body = {k: v for k, v in (body or {}).items() if v is not None}
     try:
-        resp = httpx.request(
+        resp = http_client.request(
             method, url, headers=_HEADERS, timeout=TIMEOUT,
             params=clean_params or None,
             json=clean_body if method in ("POST", "PUT") else None,

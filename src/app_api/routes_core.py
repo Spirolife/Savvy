@@ -13,6 +13,8 @@ import re
 from datetime import datetime
 
 import httpx
+
+import http_client
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
@@ -82,7 +84,7 @@ def _google_status() -> list[dict]:
 
 def _ollama_up() -> bool:
     try:
-        return httpx.get(OLLAMA_URL, timeout=1).status_code == 200
+        return http_client.get(OLLAMA_URL, timeout=1).status_code == 200
     except httpx.HTTPError:
         return False
 
